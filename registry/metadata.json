@@ -1,0 +1,6 @@
+{
+    "name": "Live Map",
+    "website": "https://github.com/Ollebo/blueos-live-map",
+    "docker": "DOCKERHUB_USER/blueos-live-map",
+    "description": "Send telemetry and camera video from your vehicle to a live web map that others can follow in a browser."
+}

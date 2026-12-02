@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live Map</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; }
+    body { max-width: 560px; margin: 2rem auto; padding: 0 1rem; color: #1c1c1c; }
+    h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
+    p.lede { color: #555; margin-top: 0; }
+    label { display: block; margin-top: 1rem; font-weight: 600; font-size: 0.9rem; }
+    select { width: 100%; padding: 0.5rem; font-size: 1rem; border: 1px solid #bbb; border-radius: 4px; box-sizing: border-box; background: white; }
+    input { width: 100%; padding: 0.5rem; font-size: 1rem; border: 1px solid #bbb; border-radius: 4px; box-sizing: border-box; }
+    .row { display: flex; gap: 0.5rem; margin-top: 1.5rem; }
+    button { flex: 1; padding: 0.6rem; font-size: 1rem; border: 0; border-radius: 4px; cursor: pointer; }
+    button.primary { background: #2563eb; color: white; }
+    button.secondary { background: #e5e7eb; color: #111; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .pill { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    .pill.unconfigured { background: #e5e7eb; color: #374151; }
+    .pill.connected { background: #d1fae5; color: #065f46; }
+    .pill.error { background: #fee2e2; color: #991b1b; }
+    .pill.unknown { background: #fef3c7; color: #92400e; }
+    #result { margin-top: 1rem; padding: 0.75rem; border-radius: 4px; display: none; }
+    #result.ok { background: #d1fae5; color: #065f46; display: block; }
+    #result.err { background: #fee2e2; color: #991b1b; display: block; }
+    h2 { font-size: 1.05rem; margin-top: 2rem; margin-bottom: 0.25rem; }
+    p.hint { color: #555; font-size: 0.85rem; margin-top: 0; }
+    table.units { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+    table.units th, table.units td { padding: 0.4rem 0.3rem; text-align: left; font-size: 0.9rem; }
+    table.units th { color: #555; font-weight: 600; border-bottom: 1px solid #e5e7eb; }
+    table.units input { padding: 0.4rem; }
+    table.units td.sysid { width: 7rem; }
+    table.units td.actions { width: 2rem; text-align: right; }
+    button.tiny { padding: 0.2rem 0.5rem; font-size: 0.8rem; background: #e5e7eb; color: #111; }
+    button.add-row { margin-top: 0.5rem; padding: 0.35rem 0.7rem; font-size: 0.85rem; background: #e5e7eb; color: #111; flex: 0; }
+    .video { margin-top: 0.75rem; padding: 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; background: #f9fafb; }
+    .video.empty { color: #555; font-size: 0.9rem; }
+    .field { margin-top: 0.75rem; }
+    .field:first-child { margin-top: 0; }
+    .field .name { font-weight: 600; font-size: 0.8rem; color: #374151; text-transform: uppercase; letter-spacing: 0.03em; }
+    .field .copy-row { display: flex; gap: 0.4rem; margin-top: 0.2rem; }
+    .field input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; background: white; }
+    .field .sub { color: #555; font-size: 0.8rem; margin-top: 0.2rem; }
+    button.copy { flex: 0 0 auto; padding: 0.5rem 0.75rem; font-size: 0.85rem; background: #e5e7eb; color: #111; }
+    .video .meta { margin-top: 0.75rem; font-size: 0.8rem; color: #555; }
+    .video .meta a { color: #2563eb; }
+    .video .meta code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    #video-btn { margin-top: 0.75rem; padding: 0.4rem 0.8rem; font-size: 0.9rem; background: #e5e7eb; color: #111; flex: 0; }
+  </style>
+</head>
+<body>
+  <h1>Live Map</h1>
+  <p class="hint">Sends this vehicle's position and camera to a live web map. Get a mission key from your account at ollebo.com (EU) or northamlin.com (US).</p>
+  <p class="lede">Status: <span id="status-pill" class="pill {{ config.status }}">{{ config.status }}</span></p>
+
+  <label for="server">Server</label>
+  <select id="server">
+    <option value="https://api.ollebo.com">Ollebo (EU), api.ollebo.com</option>
+    <option value="https://api.northamlin.com">Northamlin (US), api.northamlin.com</option>
+    <option value="custom">Other</option>
+  </select>
+  <input id="url" value="{{ config.url }}" placeholder="https://api.ollebo.com" style="margin-top:0.4rem">
+
+  <label for="missionKey">Mission key</label>
+  <input id="missionKey" value="{{ config.missionKey }}" placeholder="from the mission page on your account">
+
+  <label for="missionName">Mission name</label>
+  <input id="missionName" value="{{ config.missionName }}">
+
+  <label for="deviceName">Device name</label>
+  <input id="deviceName" value="{{ config.deviceName }}">
+
+  <h2>Units</h2>
+  <p class="hint">Map MAVLink sysid to a friendly name. Units auto-register on first HEARTBEAT; names are optional.</p>
+  <table class="units">
+    <thead>
+      <tr><th>sysid</th><th>name</th><th></th></tr>
+    </thead>
+    <tbody id="units-body">
+      {% for sysid, name in config.units.items() %}
+      <tr>
+        <td class="sysid"><input class="unit-sysid" value="{{ sysid }}" placeholder="1"></td>
+        <td><input class="unit-name" value="{{ name }}" placeholder="drone-alpha"></td>
+        <td class="actions"><button type="button" class="tiny remove-row">x</button></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <button type="button" class="add-row" id="add-unit-btn">+ Add unit</button>
+
+  <h2>MAVLink from BlueOS</h2>
+  <p class="hint">BlueOS needs one MAVLink endpoint that sends telemetry to this extension
+    (UDP client to 127.0.0.1:<span id="mav-port">14570</span>). The button adds it for you.</p>
+  <div class="video" id="endpoint-panel">Checking BlueOS…</div>
+  <button type="button" id="endpoint-btn" style="margin-top:0.75rem;padding:0.4rem 0.8rem;font-size:0.9rem;background:#e5e7eb;color:#111">Add MAVLink endpoint</button>
+
+  <h2>Video stream</h2>
+  <p class="hint">Point the drone's camera / encoder at this RTSP URL and Ollebo picks up the
+    live video. The endpoint is minted per mission; asking for a new one replaces it.</p>
+  <div class="video" id="video-panel"></div>
+  <button type="button" id="video-btn">Get stream URL</button>
+
+  <h2>Forward a BlueOS camera</h2>
+  <p class="hint">Copies a camera stream from BlueOS to the publish URL above (no re-encoding).
+    Pick a stream or paste any RTSP URL, tick the box and press Save.</p>
+  <label for="videoSource">Camera stream (RTSP)</label>
+  <select id="stream-pick"><option value="">Looking for BlueOS streams…</option></select>
+  <input id="videoSource" value="{{ config.videoSource }}" placeholder="rtsp://host.docker.internal:8554/..." style="margin-top:0.4rem">
+  <label style="font-weight:400"><input type="checkbox" id="forwardVideo" style="width:auto" {% if config.forwardVideo %}checked{% endif %}> Forward this stream to the map</label>
+  <p class="hint" id="forward-status"></p>
+
+  <div class="row">
+    <button class="secondary" id="test-btn">Test connection</button>
+    <button class="primary" id="save-btn">Save</button>
+  </div>
+
+  <div id="result"></div>
+
+<script>
+  function collectUnits() {
+    var units = {};
+    var rows = document.querySelectorAll('#units-body tr');
+    for (var i = 0; i < rows.length; i++) {
+      var sysid = rows[i].querySelector('.unit-sysid').value.trim();
+      var name = rows[i].querySelector('.unit-name').value.trim();
+      if (sysid && name) units[sysid] = name;
+    }
+    return units;
+  }
+
+  function payload() {
+    return {
+      url: document.getElementById('url').value,
+      missionKey: document.getElementById('missionKey').value,
+      missionName: document.getElementById('missionName').value,
+      deviceName: document.getElementById('deviceName').value,
+      units: collectUnits(),
+      videoSource: document.getElementById('videoSource').value,
+      forwardVideo: document.getElementById('forwardVideo').checked,
+    };
+  }
+
+  function addUnitRow(sysid, name) {
+    var tbody = document.getElementById('units-body');
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td class="sysid"><input class="unit-sysid" placeholder="1"></td>' +
+      '<td><input class="unit-name" placeholder="drone-alpha"></td>' +
+      '<td class="actions"><button type="button" class="tiny remove-row">x</button></td>';
+    tr.querySelector('.unit-sysid').value = sysid || '';
+    tr.querySelector('.unit-name').value = name || '';
+    tbody.appendChild(tr);
+  }
+
+  document.getElementById('add-unit-btn').addEventListener('click', function () { addUnitRow('', ''); });
+  document.getElementById('units-body').addEventListener('click', function (e) {
+    if (e.target.classList.contains('remove-row')) {
+      var tr = e.target.closest('tr');
+      if (tr) tr.remove();
+    }
+  });
+
+  var video = {{ config.video | tojson }};
+
+  function esc(text) {
+    return String(text == null ? '' : text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function copyField(name, value, sub) {
+    return '<div class="field">' +
+      '<div class="name">' + esc(name) + '</div>' +
+      '<div class="copy-row">' +
+        '<input readonly value="' + esc(value) + '">' +
+        '<button type="button" class="copy">Copy</button>' +
+      '</div>' +
+      (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') +
+      '</div>';
+  }
+
+  function renderVideo() {
+    var panel = document.getElementById('video-panel');
+    var btn = document.getElementById('video-btn');
+    if (!video || !video.publishUrl) {
+      panel.className = 'video empty';
+      panel.textContent = 'No stream yet. Save the mission key, or press "Get stream URL".';
+      btn.textContent = 'Get stream URL';
+      return;
+    }
+    btn.textContent = 'New stream URL';
+    panel.className = 'video';
+    var html = copyField('Publish URL (RTSP)', video.publishUrl,
+                         'Credentials are embedded — paste this straight into the encoder.');
+    if (video.publishUrlPlain) {
+      html += copyField('Publish URL (plain RTSP, LAN)', video.publishUrlPlain,
+                        'For encoders that cannot do RTSP over TLS.');
+    }
+    if (video.username) html += copyField('Username', video.username);
+    if (video.password) {
+      html += copyField('Password', video.password,
+                        'Use these two if the encoder wants the URL and login apart.');
+    }
+    var meta = [];
+    if (video.streamId) meta.push('Stream <code>' + esc(video.streamId) + '</code>');
+    if (video.hls) meta.push('<a href="' + esc(video.hls) + '" target="_blank" rel="noopener">HLS playback</a>');
+    if (video.webrtc) meta.push('<a href="' + esc(video.webrtc) + '" target="_blank" rel="noopener">WebRTC</a>');
+    if (video.fetchedAt) meta.push('issued ' + new Date(video.fetchedAt * 1000).toLocaleString());
+    if (meta.length) html += '<div class="meta">' + meta.join(' &middot; ') + '</div>';
+    panel.innerHTML = html;
+  }
+
+  document.getElementById('video-panel').addEventListener('click', function (e) {
+    if (!e.target.classList.contains('copy')) return;
+    var input = e.target.parentNode.querySelector('input');
+    input.select();
+    input.setSelectionRange(0, 99999);
+    // navigator.clipboard needs a secure context; the configurator is usually
+    // reached over plain http on the field LAN, so execCommand is the fallback.
+    var done = function () {
+      var label = e.target;
+      label.textContent = 'Copied';
+      setTimeout(function () { label.textContent = 'Copy'; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(input.value).then(done, function () { document.execCommand('copy'); done(); });
+    } else {
+      document.execCommand('copy');
+      done();
+    }
+  });
+
+  document.getElementById('video-btn').addEventListener('click', async function () {
+    var replacing = !!(video && video.publishUrl);
+    if (replacing && !confirm('Replace the current stream URL? The old one stops being handed out.')) return;
+    this.disabled = true;
+    try {
+      var r = await send('/video');
+      if (r.video) { video = r.video; renderVideo(); }
+      if (r.ok) showResult(true, 'Stream URL ready — point the camera at the publish URL.');
+      else showResult(false, 'No stream URL: ' + (r.error || 'unknown error'));
+    } catch (e) {
+      showResult(false, 'Request failed: ' + e);
+    } finally {
+      this.disabled = false;
+    }
+  });
+
+  renderVideo();
+
+  // Server picker: presets fill the URL field; "Other" leaves it editable.
+  (function () {
+    var sel = document.getElementById('server');
+    var url = document.getElementById('url');
+    function sync() {
+      var preset = [].some.call(sel.options, function (o) { return o.value === url.value.trim().replace(/\/$/, ''); });
+      sel.value = preset ? url.value.trim().replace(/\/$/, '') : 'custom';
+      url.style.display = sel.value === 'custom' ? '' : 'none';
+    }
+    sel.addEventListener('change', function () {
+      if (sel.value !== 'custom') url.value = sel.value;
+      url.style.display = sel.value === 'custom' ? '' : 'none';
+    });
+    sync();
+  })();
+
+  async function getJSON(path) {
+    var resp = await fetch(path);
+    return resp.json();
+  }
+
+  async function checkEndpoint() {
+    var panel = document.getElementById('endpoint-panel');
+    var btn = document.getElementById('endpoint-btn');
+    try {
+      var r = await getJSON('blueos/endpoint');
+      document.getElementById('mav-port').textContent = r.port;
+      if (!r.reachable) {
+        panel.textContent = 'Could not reach BlueOS (' + (r.error || 'no answer') + '). Add the endpoint by hand: BlueOS > Autopilot > MAVLink Endpoints, UDP Client, 127.0.0.1:' + r.port + '.';
+        btn.style.display = 'none';
+      } else if (r.exists) {
+        panel.textContent = 'Endpoint found: BlueOS is sending MAVLink to this extension.';
+        btn.style.display = 'none';
+      } else {
+        panel.textContent = 'No endpoint yet, so no telemetry reaches the map.';
+        btn.style.display = '';
+      }
+    } catch (e) {
+      panel.textContent = 'Check failed: ' + e;
+    }
+  }
+
+  document.getElementById('endpoint-btn').addEventListener('click', async function () {
+    this.disabled = true;
+    try {
+      var resp = await fetch('blueos/endpoint', { method: 'POST' });
+      var r = await resp.json();
+      if (r.ok) showResult(true, 'MAVLink endpoint added in BlueOS.');
+      else showResult(false, 'Could not add the endpoint: ' + r.error);
+    } catch (e) {
+      showResult(false, 'Request failed: ' + e);
+    } finally {
+      this.disabled = false;
+      checkEndpoint();
+    }
+  });
+
+  async function loadStreams() {
+    var pick = document.getElementById('stream-pick');
+    var src = document.getElementById('videoSource');
+    try {
+      var r = await getJSON('blueos/streams');
+      pick.innerHTML = '';
+      var first = document.createElement('option');
+      first.value = '';
+      first.textContent = r.streams.length ? 'Pick a BlueOS stream…' : 'No BlueOS streams found; paste a URL below';
+      pick.appendChild(first);
+      r.streams.forEach(function (s) {
+        var o = document.createElement('option');
+        o.value = s.local;
+        o.textContent = s.url;
+        pick.appendChild(o);
+      });
+    } catch (e) {
+      pick.innerHTML = '<option value="">Could not list streams</option>';
+    }
+    pick.addEventListener('change', function () { if (pick.value) src.value = pick.value; });
+  }
+
+  async function forwardStatus() {
+    try {
+      var r = await getJSON('video/status');
+      var text = 'Forwarding: ' + r.state;
+      if (r.error) text += ' (' + r.error + ')';
+      if (!r.ffmpeg) text = 'ffmpeg is missing in this image, so forwarding is off.';
+      document.getElementById('forward-status').textContent = text;
+    } catch (e) { /* page still works without it */ }
+  }
+
+  checkEndpoint();
+  loadStreams();
+  forwardStatus();
+  setInterval(forwardStatus, 5000);
+
+  function showResult(ok, text) {
+    var el = document.getElementById('result');
+    el.className = ok ? 'ok' : 'err';
+    el.textContent = text;
+  }
+
+  function setPill(status) {
+    var pill = document.getElementById('status-pill');
+    pill.className = 'pill ' + status;
+    pill.textContent = status;
+  }
+
+  async function send(path) {
+    var resp = await fetch(path.replace(/^\//, ''), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload()),
+    });
+    return resp.json();
+  }
+
+  document.getElementById('test-btn').addEventListener('click', async function () {
+    this.disabled = true;
+    try {
+      var r = await send('/test');
+      if (r.ok) showResult(true, 'Connection OK (HTTP 200)');
+      else showResult(false, 'Test failed: ' + (r.error || ('HTTP ' + r.status_code)));
+    } catch (e) {
+      showResult(false, 'Request failed: ' + e);
+    } finally {
+      this.disabled = false;
+    }
+  });
+
+  document.getElementById('save-btn').addEventListener('click', async function () {
+    this.disabled = true;
+    try {
+      var r = await send('/save');
+      if (r.config && r.config.video) { video = r.config.video; renderVideo(); }
+      if (r.ok) {
+        showResult(true, 'Saved. Connection verified (HTTP 200).');
+        setPill('connected');
+      } else {
+        showResult(false, 'Saved with error status: ' + (r.error || ('HTTP ' + r.status_code)));
+        setPill('error');
+      }
+    } catch (e) {
+      showResult(false, 'Save failed: ' + e);
+    } finally {
+      this.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
