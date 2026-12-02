@@ -57,12 +57,12 @@ LABEL permissions='\
   }\
 }'
 LABEL authors='[\
-  {"name": "Ollebo", "email": "AUTHOR_EMAIL"}\
+  {"name": "Ollebo", "email": "hello@ollebo.com"}\
 ]'
 LABEL company='{\
   "about": "Live web maps for drones, rovers and boats",\
   "name": "Ollebo",\
-  "email": "AUTHOR_EMAIL"\
+  "email": "hello@ollebo.com"\
 }'
 LABEL readme="https://raw.githubusercontent.com/Ollebo/blueos-live-map/{tag}/README.md"
 LABEL links='{\
